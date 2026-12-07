@@ -1,0 +1,11 @@
+[Unit]
+Description=Run declare-runner periodically
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+RandomizedDelaySec=90
+Persistent=true
+
+[Install]
+WantedBy=timers.target

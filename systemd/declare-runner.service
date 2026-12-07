@@ -1,0 +1,11 @@
+[Unit]
+Description=Declarative state runner (evaluate + report to Landscape)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/declare/engine.py --run --apply
+# Drop --apply above if you want a report-only cadence with remediation
+# only triggered on demand via Landscape ExecuteScript.
+Nice=10

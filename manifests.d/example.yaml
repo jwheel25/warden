@@ -1,0 +1,43 @@
+version: 1
+generated_at: "2026-09-12T00:00:00Z"
+declarations:
+  - id: ssh-no-root-login
+    type: file_contains
+    path: /etc/ssh/sshd_config
+    pattern: "^PermitRootLogin no"
+    remediate: false
+    severity: high
+
+  - id: hosts-file-exists
+    type: file_contains
+    path: /etc/hosts
+    pattern: "localhost"
+    remediate: false
+    severity: low
+
+  - id: curl-installed
+    type: package_installed
+    package: curl
+    desired: present
+    remediate: false
+    severity: medium
+
+  - id: fail2ban-active
+    type: service_state
+    service: fail2ban
+    desired: active
+    remediate: true
+    severity: medium
+
+  - id: disk-headroom
+    type: shell_check
+    command: /opt/declare/checks/disk_headroom.sh
+    expect_exit_code: 0
+    remediate: false
+    severity: low
+
+  - id: tpm-disk-encryption
+    type: tpm_disk_encryption
+    device: auto
+    remediate: false
+    severity: critical

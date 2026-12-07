@@ -1,0 +1,15 @@
+[Unit]
+Description=Sync latest signed declaration manifest bundle
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# RECOMMENDED under the "only Landscape can change this" model: a Script
+# attachment path that a Landscape-triggered script wrote onto this box,
+# e.g. --source-file /var/lib/landscape/client/scripts/<attachment-dir>.
+# Avoid --source-url unless that URL is itself only reachable through a
+# path Landscape controls -- an open internal HTTP endpoint anyone could
+# curl defeats the "only Landscape" guarantee even with signing in place,
+# since it becomes a second legitimate-looking delivery channel.
+ExecStart=/usr/bin/python3 /opt/declare/sync_agent.py --source-file /var/lib/landscape/client/declare-manifest
