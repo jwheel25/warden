@@ -6,6 +6,12 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+echo "==> ensuring dependencies (engine.py needs PyYAML, not on stock Ubuntu)"
+if ! python3 -c "import yaml" >/dev/null 2>&1; then
+    apt-get update -y
+    apt-get install -y python3-yaml
+fi
+
 echo "==> creating directories"
 install -d -m 755 /opt/declare
 install -d -m 755 /opt/declare/checks

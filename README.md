@@ -30,7 +30,9 @@ checks/
   disk_headroom.sh        example target for a shell_check declaration
 systemd/
   declare-runner.service/.timer   evaluates + reports, every 10 min
-  declare-sync.service/.timer     syncs manifest, every 15 min
+  declare-sync.service/.timer     syncs manifest, every 15 min (not
+                          enabled by default -- see
+                          landscape-scripts/enable-declare-timers.sh)
 landscape-scripts/
   publish-manifest.sh     paste as a Landscape Script body to deliver a
                           signed manifest via attachment (proven working)
