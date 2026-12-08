@@ -8,7 +8,11 @@ on:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    # Landscape is internally hosted -- a GitHub-hosted runner has no network
+    # path to it, so this MUST run on a self-hosted runner with connectivity
+    # to your internal Landscape server. See README "Automated publishing
+    # from CI" for setup. Adjust these labels to match whatever you register.
+    runs-on: [self-hosted, linux, landscape]
     # Requires a GitHub Environment named "landscape-declarative" with required
     # reviewers configured (Settings -> Environments) -- this is what gates
     # an automatic push to real endpoints behind a human approval click,

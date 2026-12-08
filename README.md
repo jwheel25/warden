@@ -262,15 +262,36 @@ same trust boundary from here on.
 One-time setup:
 1. Generate the keypair as before (`admin/generate_keys.sh`) if you
    haven't already.
-2. In GitHub repo settings, create an **Environment** named
+2. **Register a self-hosted runner.** Landscape here is internally
+   hosted, so GitHub's own hosted runners (`ubuntu-latest`) have no
+   network path to it -- the workflow needs a runner that does, i.e. one
+   running on your network (or with VPN/private connectivity to it).
+   - In GitHub: repo (or org) **Settings → Actions → Runners → New
+     self-hosted runner**, follow the generated `config.sh` command on a
+     machine with network access to Landscape, and install it as a
+     service (`svc.sh install && svc.sh start`) so it survives reboots.
+   - Give it labels matching what the workflow expects —
+     `.github/workflows/publish-manifest.yml` targets
+     `[self-hosted, linux, landscape]` by default; adjust both sides to
+     match if you use different labels.
+   - That machine needs `python3` and network access to your Landscape
+     API endpoint. It does NOT need the Ed25519 private key baked in —
+     that arrives at runtime via the `LANDSCAPE_SIGNING_KEY` secret.
+   - Security note: a self-hosted runner executes this workflow's code
+     with that machine's privileges. Scope it to this repo only (not an
+     org-wide runner group shared with other repos), and treat the
+     machine it runs on as part of the same trust boundary as the
+     signing key itself — don't put it somewhere with looser access
+     control than you'd want for `manifest_priv.pem`.
+3. In GitHub repo settings, create an **Environment** named
    `landscape-declarative` with required reviewers — this is what gates every
    automatic push behind a human approval click before it reaches real
    endpoints.
-3. Add these as **Environment secrets** on `landscape-declarative`:
+4. Add these as **Environment secrets** on `landscape-declarative`:
    `LANDSCAPE_API_URI`, `LANDSCAPE_API_KEY`, `LANDSCAPE_API_SECRET` (your
    Landscape API credentials), and `LANDSCAPE_SIGNING_KEY` (the full
    contents of `manifest_priv.pem`).
-4. Bootstrap the Landscape Script once, by hand, from a machine with the
+5. Bootstrap the Landscape Script once, by hand, from a machine with the
    API credentials and `pip install landscape-api-py3`:
    ```bash
    LANDSCAPE_API_URI=... LANDSCAPE_API_KEY=... LANDSCAPE_API_SECRET=... \
@@ -281,7 +302,7 @@ One-time setup:
    repository **variable** (not secret — it's just an id) so every CI run
    after this reuses the same script instead of creating a new one per
    push.
-5. Push a change under `manifests.d/` to `main` — the workflow signs it
+6. Push a change under `manifests.d/` to `main` — the workflow signs it
    and, after the environment's required-reviewer approval, calls
    Landscape's API to refresh the script's attachments and execute it
    against `tag:Declarative`.
