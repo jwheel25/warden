@@ -1,0 +1,34 @@
+name: Publish manifest to Landscape
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - manifests.d/**
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # Requires a GitHub Environment named "landscape-declarative" with required
+    # reviewers configured (Settings -> Environments) -- this is what gates
+    # an automatic push to real endpoints behind a human approval click,
+    # given the private signing key now lives in this workflow's secrets.
+    environment: landscape-declarative
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - run: pip install landscape-api-py3
+
+      - name: Sign manifest and publish to Landscape (Declarative tag)
+        env:
+          LANDSCAPE_API_URI: ${{ secrets.LANDSCAPE_API_URI }}
+          LANDSCAPE_API_KEY: ${{ secrets.LANDSCAPE_API_KEY }}
+          LANDSCAPE_API_SECRET: ${{ secrets.LANDSCAPE_API_SECRET }}
+          LANDSCAPE_SIGNING_KEY: ${{ secrets.LANDSCAPE_SIGNING_KEY }}
+          LANDSCAPE_SCRIPT_ID: ${{ vars.LANDSCAPE_SCRIPT_ID }}
+          LANDSCAPE_TARGET_QUERY: "tag:Declarative"
+        run: python3 ci/landscape_publish.py

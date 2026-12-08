@@ -28,8 +28,8 @@ install -d -m 755 /var/lib/landscape/client/annotations.d
 echo "==> installing engine + plugins"
 cp -r "$REPO_DIR/engine/"* /opt/declare/
 cp "$REPO_DIR/sync/sync_agent.py" /opt/declare/sync_agent.py
-cp "$REPO_DIR/checks/disk_headroom.sh" /opt/declare/checks/disk_headroom.sh
-chmod +x /opt/declare/checks/disk_headroom.sh
+cp "$REPO_DIR/checks/"*.sh /opt/declare/checks/
+chmod +x /opt/declare/checks/*.sh
 
 echo "==> installing systemd units"
 cp "$REPO_DIR/systemd/"*.service "$REPO_DIR/systemd/"*.timer /etc/systemd/system/

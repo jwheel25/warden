@@ -1,0 +1,24 @@
+version: 1
+declarations:
+  - id: password-min-length
+    type: pwquality_minlen
+    minlen: 6
+    remediate: false
+    severity: high
+
+  - id: idle-lock-15min
+    type: idle_lock
+    idle_seconds: 900
+    remediate: false
+    severity: medium
+
+  - id: disk-encryption-required
+    type: tpm_disk_encryption
+    device: auto
+    remediate: false
+    severity: critical
+
+  - id: auto-update-downloads
+    type: apt_periodic_download
+    remediate: false
+    severity: medium

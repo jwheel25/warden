@@ -10,6 +10,9 @@ end-to-end on real hardware (Ubuntu 26.04 LTS, landscape-client
 ```
 engine/
   engine.py              the runner (CLI entrypoint)
+  notify.py              on-device notification for newly-drifted/errored
+                         declarations (desktop popup + syslog/wall fallback,
+                         see "On-device notifications" below)
   plugins/
     base.py                Plugin interface (check/apply)
     file_contains.py        type: file_contains
@@ -20,6 +23,16 @@ engine/
                              recognizes both plain systemd-tpm2 and Ubuntu's
                              native FDE "ubuntu-fde" token type; read-only,
                              no auto-remediation by design)
+    pwquality_minlen.py      type: pwquality_minlen (minimum password length
+                             via /etc/security/pwquality.conf; remediate: true
+                             only affects future password changes)
+    apt_periodic_download.py type: apt_periodic_download (APT periodic
+                             package-list refresh + upgradeable-package
+                             download; never enables auto-install)
+    idle_lock.py             type: idle_lock (system-wide GNOME dconf
+                             idle-delay + lock-enabled, written as both a
+                             default AND a lock so users can't override it;
+                             needs dconf-cli on the endpoint)
 sync/
   sync_agent.py           writes a manifest+sig pair delivered by Landscape
                           into manifests_dir, idempotently
@@ -120,6 +133,60 @@ Sign a manifest:
 python3 admin/sign_manifest.py manifests.d/manifest.yaml admin/manifest_priv.pem
 ```
 
+(On macOS, the system `openssl` is LibreSSL and doesn't support Ed25519 --
+use Homebrew's real OpenSSL instead, e.g.
+`PATH="/opt/homebrew/opt/openssl@3/bin:$PATH"` prepended to the commands
+above. Real Ubuntu endpoints ship real OpenSSL by default, so this is a
+macOS-workstation-only concern.)
+
+## On-device notifications
+
+Landscape's annotations are the system of record for admins watching the
+portal, but that assumes someone's actively watching. `engine/notify.py`
+adds a second, local signal: when a declaration's status flips to
+`drifted` or `error` and *wasn't* on the previous run, the engine tries a
+desktop popup (`notify-send`, via `loginctl`-discovered active graphical
+sessions) and always also logs via `logger`/`wall` as a fallback that
+works on headless boxes too. It only fires on that state **transition**,
+not every periodic run -- a declaration that stays drifted for a week
+notifies once, not every 10 minutes forever.
+
+Set `notify_enabled: false` in `/etc/declare/config.yaml` to disable it
+entirely. Desktop delivery needs `libnotify-bin` on the endpoint (not
+installed by `install.sh` -- most fleet machines are headless servers
+that don't need it); when it's missing, notification silently falls back
+to the logger/wall path rather than failing the run.
+
+## Remediation: what actually auto-fixes vs. report-only
+
+Of the four plugins introduced for password/idle-lock/encryption/updates
+policy, three support `remediate: true` (still gated by the existing
+per-machine `/etc/declare/remediate-allowed` marker -- nothing fires
+without that too):
+
+- `pwquality_minlen` -- writes `minlen = N` into
+  `/etc/security/pwquality.conf`. Low risk: only affects a *future*
+  password change, can't retroactively invalidate an already-set short
+  password.
+- `apt_periodic_download` -- writes the two periodic-APT directives into
+  `/etc/apt/apt.conf.d/20auto-upgrades`. Low risk, download-only, never
+  touches the separate "Unattended-Upgrade" (auto-install) directive.
+- `idle_lock` -- writes both a dconf default AND a dconf **lock** for
+  `idle-delay`/`lock-enabled` under `/etc/dconf/db/local.d/`. Medium
+  risk: locking it means end users can no longer override their own
+  screensaver timeout -- that's the point of "require", but worth
+  knowing explicitly. Needs `dconf-cli` on the endpoint to take effect.
+
+`tpm_disk_encryption` stays report-only on purpose, unchanged: auto-
+enrolling a TPM2 token risks an unbootable machine if the PCR policy or
+firmware state is wrong, so `remediate: true` on it is treated as a
+config error rather than something to automate.
+
+The shipped `manifests.d/manifest.yaml` sets `remediate: false` on all
+four -- flip individual declarations to `true` deliberately, per
+declaration, once you've confirmed `check()` reports correctly on your
+fleet.
+
 ## Testing locally without a real endpoint or Landscape
 
 Everything reads its paths from `/etc/declare/config.yaml`, so you can
@@ -173,10 +240,64 @@ gating, and idempotent sync were all exercised this way.)
    and one `declare.<id>` entry per declaration. If nothing shows up after
    a few exchange cycles, work through the annotations-directory gotcha
    above before assuming something else is wrong.
-6. Roll out to a canary tag first; confirm annotations look right there
+6. Roll out to a Declarative tag first; confirm annotations look right there
    before widening.
 7. Only `touch /etc/declare/remediate-allowed` on machines where
    auto-remediation is actually wanted — off by default everywhere.
+
+## Automated publishing from CI (git push → Landscape)
+
+`ci/landscape_publish.py` + `.github/workflows/publish-manifest.yml` let a
+push to `main` that touches `manifests.d/**` sign the manifest and deliver
+it to Landscape automatically, targeted at a Declarative tag — no manual trip
+through the Scripts page for routine manifest edits.
+
+**This changes the trust model**: the README above assumes
+`manifest_priv.pem` only ever lives on an admin's local workstation. The
+CI pipeline instead holds it as a GitHub Actions secret
+(`LANDSCAPE_SIGNING_KEY`). Treat the CI environment — secret scoping, who
+can push to `main`, the required-reviewer gate below — as part of the
+same trust boundary from here on.
+
+One-time setup:
+1. Generate the keypair as before (`admin/generate_keys.sh`) if you
+   haven't already.
+2. In GitHub repo settings, create an **Environment** named
+   `landscape-declarative` with required reviewers — this is what gates every
+   automatic push behind a human approval click before it reaches real
+   endpoints.
+3. Add these as **Environment secrets** on `landscape-declarative`:
+   `LANDSCAPE_API_URI`, `LANDSCAPE_API_KEY`, `LANDSCAPE_API_SECRET` (your
+   Landscape API credentials), and `LANDSCAPE_SIGNING_KEY` (the full
+   contents of `manifest_priv.pem`).
+4. Bootstrap the Landscape Script once, by hand, from a machine with the
+   API credentials and `pip install landscape-api-py3`:
+   ```bash
+   LANDSCAPE_API_URI=... LANDSCAPE_API_KEY=... LANDSCAPE_API_SECRET=... \
+       python3 ci/landscape_publish.py --bootstrap
+   ```
+   This creates the "declare: publish manifest" Script in Landscape and
+   prints its `script_id`. Set that as the **`LANDSCAPE_SCRIPT_ID`**
+   repository **variable** (not secret — it's just an id) so every CI run
+   after this reuses the same script instead of creating a new one per
+   push.
+5. Push a change under `manifests.d/` to `main` — the workflow signs it
+   and, after the environment's required-reviewer approval, calls
+   Landscape's API to refresh the script's attachments and execute it
+   against `tag:Declarative`.
+
+**Known limitation, confirmed against upstream docs, not yet verified
+against a live server**: Landscape's API has no atomic "replace
+attachment" call — refreshing means `remove_script_attachment` then
+`create_script_attachment`, and the docs don't document same-name
+re-upload behavior. `ci/landscape_publish.py` does remove-then-create and
+tolerates a missing attachment on the very first run, but **test this
+against your real Landscape instance before relying on it unattended**,
+and watch the first few runs in the portal's Activities log.
+
+Widening beyond the Declarative tag (editing `LANDSCAPE_TARGET_QUERY` in the workflow,
+or adding a second job/environment) is a deliberate follow-up step, not
+something this workflow does on its own.
 
 ## Adding a new declaration type
 

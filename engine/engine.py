@@ -46,6 +46,7 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from plugins import PLUGIN_REGISTRY  # noqa: E402
+from notify import notify_newly_noncompliant  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Configuration (overridable via /etc/declare/config.yaml if present)
@@ -59,6 +60,7 @@ DEFAULT_CONFIG = {
     "manifest_pubkey_path": "/etc/declare/manifest_pub.pem",
     "remediate_allowed_marker": "/etc/declare/remediate-allowed",
     "state_history_limit": 20,
+    "notify_enabled": True,
 }
 CONFIG_PATH = "/etc/declare/config.yaml"
 
@@ -296,6 +298,22 @@ def atomic_write(path: str, content: str) -> None:
         raise
 
 
+def load_previous_status(cfg: Dict[str, Any]) -> Dict[str, str]:
+    """{declaration_id: status} from the most recent run, before this one
+    overwrites it -- call this BEFORE persist_state()."""
+    state_path = cfg["state_path"]
+    if not os.path.isfile(state_path):
+        return {}
+    try:
+        with open(state_path) as f:
+            history = json.load(f).get("history", [])
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not history:
+        return {}
+    return {r["id"]: r["status"] for r in history[-1].get("results", [])}
+
+
 def persist_state(cfg: Dict[str, Any], manifest_version: int, results: List[Dict[str, Any]]) -> None:
     state_path = cfg["state_path"]
     history: List[Dict[str, Any]] = []
@@ -416,8 +434,12 @@ def main() -> int:
     if args.dry_run:
         return 0
 
+    previous_status = load_previous_status(cfg)
     persist_state(cfg, manifest["version"], results)
     report_to_landscape(cfg, manifest["version"], results)
+
+    if cfg.get("notify_enabled", True):
+        notify_newly_noncompliant(results, previous_status)
 
     error_count = sum(1 for r in results if r["status"] == "error")
     return 2 if error_count else 0
